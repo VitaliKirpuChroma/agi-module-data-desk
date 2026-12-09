@@ -1,0 +1,22 @@
+{
+  "manifest": 1,
+  "id": "data-desk",
+  "name": "Data Desk",
+  "version": "0.1.0",
+  "description": "Your own data analyst: loads CSV, Excel, JSON and SQLite files into a local SQL workspace so answers are exact, then profiles, cleans, pivots, charts and exports them. Nothing leaves your PC.",
+  "author": "SINNON.NET",
+  "homepage": "https://github.com/VitaliKirpuChroma/agi-module-data-desk",
+  "license": "MIT",
+  "run": ["python", "main.py"],
+  "needs": ["python"],
+  "ui": "/ui/",
+  "settings": [
+    {"key": "max_rows", "label": "Rows per answer", "type": "number", "default": "50", "help": "How many rows a query answer shows before it says how to see more."},
+    {"key": "query_seconds", "label": "Query time limit (seconds)", "type": "number", "default": "20", "help": "A query that runs longer is stopped, so one slow question never blocks the rest."},
+    {"key": "decimal", "label": "Decimal mark", "type": "choice", "choices": ["auto", "dot", "comma"], "default": "auto", "help": "How numbers in text files are written: 1,234.56 (dot), 1.234,56 (comma), or let Data Desk tell from the data."},
+    {"key": "date_order", "label": "Date order", "type": "choice", "choices": ["auto", "day-first", "month-first"], "default": "auto", "help": "How dates like 03/04/2025 are read when the data does not say: day first (3 April) or month first (March 4)."}
+  ],
+  "events": [
+    {"type": "dataset_loaded", "about": "A file was loaded into the workspace (key: the table, name: the file, text: rows and columns)."}
+  ]
+}
