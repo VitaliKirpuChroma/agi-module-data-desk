@@ -17,6 +17,7 @@ def _clean(value):
 
 def install(app, desk) -> None:
     ws = desk.ws
+    last: dict = {}  # the page's last query and chart, so a reload (or a new window) shows them again
 
     def tables(req: Request):
         return {"tables": ws.tables(), "settings": {"max_rows": desk.max_rows, "seconds": desk.seconds}}
@@ -35,15 +36,29 @@ def install(app, desk) -> None:
         limit = max(1, min(1000, int(body.get("limit") or 200)))
         got = query.run(ws, str(body.get("sql") or ""), limit=limit, offset=max(0, int(body.get("offset") or 0)),
                         seconds=desk.seconds, cancelled=req.cancelled)
+        if str(body.get("table") or "") and not got.offset:
+            if last.get("sql") != str(body.get("sql")):
+                last.pop("chart", None)
+            last.update(table=str(body.get("table")), sql=str(body.get("sql")))
         return {"columns": got.columns, "rows": [[_clean(v) for v in r] for r in got.rows], "total": got.total,
                 "offset": got.offset, "seconds": got.seconds}
 
     def chart(req: Request):
         b = req.json() or {}
         y = b.get("y") or []
-        return desk.chart(str(b.get("kind") or "bar"), str(b.get("table") or ""), str(b.get("sql") or ""),
-                          str(b.get("x") or ""), [y] if isinstance(y, str) else list(y), str(b.get("aggregate") or ""),
-                          str(b.get("title") or ""), int(b.get("bins") or 20))
+        made = desk.chart(str(b.get("kind") or "bar"), str(b.get("table") or ""), str(b.get("sql") or ""),
+                        str(b.get("x") or ""), [y] if isinstance(y, str) else list(y), str(b.get("aggregate") or ""),
+                        str(b.get("title") or ""), int(b.get("bins") or 20))
+        if b.get("sql") and b.get("sql") == last.get("sql"):
+            last["chart"] = dict(made, sql=last["sql"])
+        return made
+
+    def last_query(req: Request):
+        if last.get("table") and last["table"] not in ws.table_names():
+            last.clear()
+        if last.get("chart") and not (desk.charts_dir() / last["chart"]["name"]).is_file():
+            last.pop("chart")
+        return last
 
     def chart_file(req: Request):
         name = req.params["name"]
@@ -106,6 +121,7 @@ def install(app, desk) -> None:
     app.route("GET", "api/profile", profile)
     app.route("POST", "api/query", run_query)
     app.route("POST", "api/chart", chart)
+    app.route("GET", "api/last", last_query)
     app.route("GET", "api/charts/{name}", chart_file)
     app.route("POST", "api/upload", upload)
     app.route("POST", "api/load", load)

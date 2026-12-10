@@ -125,6 +125,11 @@ class Page(Base):
         chart = self.c.post("api/chart", {"kind": "pie", "sql": "SELECT city, SUM(sales) FROM my_shops GROUP BY 1"})
         svg = self.c.get("api/charts/" + chart["name"])
         ET.fromstring(svg)
+        sql = "SELECT city, SUM(sales) s FROM my_shops GROUP BY 1"
+        self.c.post("api/query", {"sql": sql, "table": "my_shops"})
+        drawn = self.c.post("api/chart", {"kind": "bar", "sql": sql, "x": "city", "y": ["s"]})
+        last = self.c.get("api/last")
+        self.assertEqual((last["table"], last["sql"], last["chart"]["name"]), ("my_shops", sql, drawn["name"]))
         with self.assertRaises(AssertionError):
             self.c.get("api/charts/..%5Cmodule.json")
         with self.assertRaises(AssertionError):

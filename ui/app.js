@@ -3,7 +3,7 @@
   'use strict';
   const { h, api, toast, guard, num, badge } = window.kit;
   const app = document.getElementById('app');
-  const state = { tables: [], current: null, tab: 'data', page: { offset: 0, limit: 100, sort: '', desc: false }, sql: '', result: null, jobs: {} };
+  const state = { tables: [], current: null, tab: 'data', page: { offset: 0, limit: 100, sort: '', desc: false }, sql: '', result: null, chart: null, jobs: {}, restored: false };
   const NUMERIC = new Set(['integer', 'real']);
 
   const side = h('aside', { class: 'dd-side' });
@@ -210,9 +210,20 @@
       h('div', { class: 'dd-profiles' }, cards));
   }
 
-  function renderSql() {
+  async function restoreSql() {
+    // Once per page load: the last query (and its chart) run from this page, kept by the module, so a reload shows them again.
+    state.restored = true;
+    const last = await api('api/last').catch(() => null);
+    if (!last || !last.sql || !state.tables.some((t) => t.name === last.table)) return;
+    state.current = last.table; state.sql = last.sql; state.sqlFor = last.table; state.result = null;
+    state.chart = last.chart || null; state.rerun = true;
+    drawList();
+  }
+
+  async function renderSql() {
+    if (!state.restored) { await restoreSql(); if (state.tab !== 'sql') return; }
     const t = current();
-    if (!state.sql || state.sqlFor !== t.name) { state.sql = `SELECT *\nFROM "${t.name}"\nLIMIT 100`; state.sqlFor = t.name; state.result = null; }
+    if (!state.sql || state.sqlFor !== t.name) { state.sql = `SELECT *\nFROM "${t.name}"\nLIMIT 100`; state.sqlFor = t.name; state.result = null; state.chart = null; }
     const area = h('textarea', { class: 'k-textarea dd-sql', spellcheck: 'false', rows: 6 });
     area.value = state.sql;
     area.addEventListener('input', () => { state.sql = area.value; });
@@ -229,15 +240,18 @@
       h('div', { class: 'k-row' }, runBtn, chartBtn, h('span', { class: 'k-grow' }), info,
         h('span', { class: 'k-muted k-small', text: 'Read-only · median, percentile, stdev, regexp, year/month… available' }))), out, chartBox));
     if (state.result) show(state.result);
+    if (state.chart) drawChart(state.chart);
+    if (state.rerun) { state.rerun = false; run(); }
     area.focus();
 
     async function run(offset = 0) {
       runBtn.disabled = true;
       out.replaceChildren(h('div', { class: 'dd-loading' }, h('span', { class: 'k-spin' }), ' Running…'));
-      const got = await guard(() => api('api/query', { body: { sql: area.value, limit: 200, offset } }));
+      const got = await guard(() => api('api/query', { body: { sql: area.value, limit: 200, offset, table: t.name } }));
       runBtn.disabled = false;
       if (!got) { out.replaceChildren(); return; }
       got.sql = area.value;
+      if (state.chart && state.chart.sql !== got.sql) { state.chart = null; chartBox.replaceChildren(); }
       state.result = got;
       show(got);
     }
@@ -278,10 +292,15 @@
       if (kind.value === 'histogram') { body.x = y.value; body.y = [y.value]; }
       const made = await guard(() => api('api/chart', { body }));
       if (!made) { chartBox.replaceChildren(); return; }
-      chartBox.replaceChildren(h('div', { class: 'k-card dd-chart' },
-        h('div', { class: 'k-row' }, h('b', { class: 'k-grow', text: made.title }), h('span', { class: 'k-muted k-small', text: made.path })),
-        h('img', { src: window.kit.url('api/charts/' + encodeURIComponent(made.name)), alt: made.title })));
+      state.chart = { ...made, sql: got.sql };
+      drawChart(made);
       toast('Chart saved to ' + made.path, 'ok', 7000);
+    }
+
+    function drawChart(made) {
+      chartBox.replaceChildren(h('div', { class: 'k-card dd-chart' },
+        h('div', { class: 'k-row' }, h('b', { class: 'k-grow', text: made.title }), h('span', { class: 'k-muted k-small', text: made.name, title: made.path })),
+        h('img', { src: window.kit.url('api/charts/' + encodeURIComponent(made.name)), alt: made.title })));
     }
   }
 
